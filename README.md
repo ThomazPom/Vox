@@ -1,6 +1,7 @@
 # Vox
 
-**Speak to an open Codex thread on Linux.** See a live caption while you talk.
+**Vox works with Codex in GNOME Terminal on Linux.**
+Speak to an open Codex thread and see live captions while you talk.
 Handy transcribes on your machine. Vox sends text directly to the chosen
 thread without touching the clipboard, simulating keystrokes or switching windows.
 

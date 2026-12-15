@@ -5,7 +5,7 @@ Speak to an open Codex thread and see live captions while you talk.
 Handy transcribes on your machine. Vox sends text directly to the chosen
 thread without touching the clipboard, simulating keystrokes or switching windows.
 
-[Open source · MIT license](LICENSE) · [Getting started](#1-install) · [Headset support](#4-optional-push-to-talk)
+[Open source · MIT license](LICENSE) · [Getting started](#1-install) · [Controller API](#4-controller-api)
 
 ## Why Vox?
 
@@ -21,7 +21,7 @@ intact. You can switch between speaking and typing without starting a second
 conversation.
 
 Watch the words appear in a live ribbon, correct a running task mid-turn,
-or hold a headset gesture and release to send. For example, say **“Hey Vox,
+or hold a key and release it to send. For example, say **“Hey Vox,
 run the failing test and explain the first error.”** Pause for four seconds.
 The request lands in the same thread where you would have typed it.
 
@@ -40,8 +40,7 @@ Other terminals and physical desktop environments have not been verified.
 | Verify the destination without sending | `vox check` |
 | Inspect available desktop shortcut options | `vox shortcut` |
 | Start continuous dictation | `vox key` |
-| Try a headset without sending | `xm5-ptt vox` |
-| Send only when you release the gesture | `xm5-ptt vox --send` |
+| Connect an external controller | [Push-to-talk over standard input](#4-controller-api) |
 
 ## 1. Install
 
@@ -195,22 +194,33 @@ send command. Background speech can trigger commands. Only the last five
 minutes of draft sections are retained; silence does not close the microphone.
 To stop a running session from a shell: `systemctl --user stop vox-stream.service`.
 
-## 4. Optional push-to-talk
+## 4. Controller API
 
-Install [XM5-PTT](https://github.com/ThomazPom/XM5-PTT). Run `xm5-ptt vox`,
-swipe forward on the right earcup, hold at the end, speak, then release.
-Check the transcript. Only after `vox check` succeeds, use
-`xm5-ptt vox --send`. No wake word is required. The headset source is
-selected explicitly; a missing source is not replaced by the laptop microphone.
+Vox works on its own. If you maintain a controller, you can add Vox support
+without changing Vox. Your application handles the hardware and translates
+gestures into events. Vox handles microphone capture and transcription.
 
-### Other controllers
+Start `vox ptt` as a child process. Write one JSON object per line to its
+standard input and flush each line immediately. Send events, not audio.
+For example, replace `example_input` with a source name from
+`pactl list short sources`:
 
-The controller sends events, not audio. Pipe newline-delimited JSON to
-`vox ptt` on standard input. Each take
-starts with `{"event":"down","id":1,"source":"bluez_input.example.0"}` and
-ends with a matching `up` or `cancel`. By default this prints transcripts
-locally. With `--send` it sends text to Codex. This input is independent
-of the keyboard and portal adapters and does not display the live ribbon.
+```jsonl
+{"event":"down","id":1,"source":"example_input"}
+{"event":"up","id":1,"source":"example_input"}
+```
+
+- Send `down` on press and `up` on release. Use the same integer ID and
+  source for both. Ignore key repeats and start each new take with a new ID.
+- To discard a take, send `cancel` instead of `up`. A mismatched release,
+  a closed pipe or a five-minute timeout also discards the recording.
+- By default Vox prints the transcript locally. Only use `vox ptt --send`
+  after the user opts in and `vox check` succeeds. The destination is
+  selected at press time. No wake word is required.
+
+This interface is independent of the desktop shortcut and does not display
+the live ribbon. Device setup and gesture instructions belong in the
+controller's documentation.
 
 ## Privacy and troubleshooting
 

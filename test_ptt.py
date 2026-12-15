@@ -32,14 +32,14 @@ class MockMic:
 class Capture(unittest.IsolatedAsyncioTestCase):
     async def take(self, end):
         reader = asyncio.StreamReader()
-        press = dict(event="down", source="bluez_input.test.0", id=4)
+        press = dict(event="down", source="example_input", id=4)
         if end:
             reader.feed_data(json.dumps({**press, **end}).encode() + b"\n")
         reader.feed_eof()
         mic = MockMic()
         with patch("asyncio.create_subprocess_exec", return_value=mic) as start:
             result = await ptt["capture"](reader, press, lambda: "original")
-        self.assertIn("--device=bluez_input.test.0", start.call_args.args)
+        self.assertIn("--device=example_input", start.call_args.args)
         self.assertIsNotNone(mic.returncode)
         return result
 

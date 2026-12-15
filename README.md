@@ -2,6 +2,8 @@
 
 **Talk to Codex. Keep the agent you get when you type.**
 
+[Open source · MIT license](LICENSE) · [Getting started](#1-install) · [Headset support](#4-optional-push-to-talk)
+
 I built Vox because I liked talking to Codex but kept going back to the
 keyboard to get work done. Voice mode felt slow to me, and too often I got
 an acknowledgement when I wanted the agent to take action.
@@ -171,3 +173,9 @@ VOX_TEST_DISPLAY=1 xvfb-run -a /usr/bin/python3 -B -m unittest discover
 ```
 
 The second command also tests the ribbon. Tests need no real thread or microphone.
+
+## License
+
+Vox is open source under the [MIT License](LICENSE). Fork it, change the
+commands, or build a controller for another device. The speech models,
+Handy, Codex and other dependencies have their own terms.

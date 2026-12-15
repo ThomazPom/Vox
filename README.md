@@ -1,17 +1,23 @@
 # Vox
 
-**Talk to Codex. Keep the agent you get when you type.**
+**Speak to an open Codex thread on Linux.** See a live caption while you talk.
+Handy transcribes on your machine. Vox sends text directly to the chosen
+thread without touching the clipboard, simulating keystrokes or switching windows.
 
 [Open source · MIT license](LICENSE) · [Getting started](#1-install) · [Headset support](#4-optional-push-to-talk)
+
+## Why Vox?
+
+**Talk to Codex. Keep the agent you get when you type.**
 
 I built Vox because I liked talking to Codex but kept going back to the
 keyboard to get work done. Voice mode felt slow to me, and too often I got
 an acknowledgement when I wanted the agent to take action.
 
-Vox changes the input, not the agent. [Handy](https://github.com/cjpais/Handy)
-transcribes your speech locally. Vox sends ordinary text to your existing
-Codex thread, with its history, tools and permissions intact. No second
-conversation, clipboard paste or simulated keystrokes.
+Vox changes the input, not the agent. Your words arrive as a normal text
+message in your existing Codex thread, with its history, tools and permissions
+intact. You can switch between speaking and typing without starting a second
+conversation.
 
 Watch the words appear in a live ribbon, correct a running task mid-turn,
 or hold a headset gesture and release to send. For example, say **“Hey Vox,

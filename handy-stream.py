@@ -244,6 +244,7 @@ class Live:
 
 
 live = None
+follow = None
 
 
 def notice(message):
@@ -278,27 +279,42 @@ def detector():
     return speech
 
 
-def control(session, started, *, finish=False):
+def control(session, started, *, consume=False):
+    """Resolve one key gesture under the same lock as the shortcut."""
     with (session.parent / "vox-press").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            presses = [int(p) for p in (session / "presses").read_text().split()]
-        except FileNotFoundError:
-            presses = []
+        path = session / "presses"
+        if not path.exists():
+            return "record"
+        presses = [int(value) for value in path.read_text().split()]
         if not presses:
-            action = "record"
-        elif any(b - a < 500_000_000 for a, b in zip([started] + presses, presses)):
+            return "record"
+        first = presses[0]
+        if any(b - a < 500_000_000 for a, b in zip([started] + presses, presses)):
             return "cancel"
-        elif time.monotonic_ns() - presses[-1] < 500_000_000:
+        age = time.monotonic_ns() - first
+        if age >= 300_000_000_000 or (session / f"cancel-{first}").exists():
+            return "cancel"
+        if (session / f"held-{first}").exists():
+            return "holding"
+        released = session / f"release-{first}"
+        action = "ptt" if released.exists() else "manual"
+        if age < 500_000_000 and action == "manual":
             return "pending"
-        else:
-            action = "manual"
-        if finish:
-            (session / "done").touch()
+        if consume:
+            path.write_text("".join(f"{n}\n" for n in presses[1:]))
+            released.unlink(missing_ok=True)
         return action
 
 
-def capture(stream, speech, check, submit, emit, stats=None, *, display=None):
+def reset_preview():
+    if live:
+        live.history.clear()
+        live.last = None
+        live.event("reset")
+
+
+def capture(stream, speech, check, submit, emit, stats=None, *, display=None, consume=None):
     if stats is None:
         stats = {}
     stats.update(analyses=0, resumptions=0, errors=0, rejected_endings=0, speech=False)
@@ -315,21 +331,107 @@ def capture(stream, speech, check, submit, emit, stats=None, *, display=None):
             return tested_start
         return pauses[0][0] if pauses else start
 
+    buffered = deque()
+    stats["manual"] = 0
+
+    def gesture(action):
+        # Wait for release or a second tap without dropping the next sentence.
+        held = bytearray()
+        while action == "holding":
+            block = stream.read(FRAME)
+            if len(block) != FRAME:
+                return "timeout"
+            held.extend(block)
+            if live and len(held) == 16 * FRAME:
+                reset_preview()
+                live.event("Preview")
+                live.put(b"A" + held)
+            elif live and len(held) > 16 * FRAME:
+                live.put(b"A" + block)
+            action = check()
+        if action == "cancel":
+            return action
+        hold = action == "ptt"
+        jobs = []
+        if hold:
+            if pending:
+                pending.cancel()
+            triggers.sections.clear()
+            triggers.addressed = triggers.delayed = None
+            stats["clears"] += 1
+            if held and (not follow or follow.directory):
+                jobs.append(submit(bytes(held)))
+        else:
+            buffered.extend(held[i:i + FRAME] for i in range(0, len(held), FRAME))
+            if pending:
+                jobs.append(pending)
+            if start is not None or pauses or failed or stats.get("detector") == "unavailable":
+                tail = audio[boundary:] if pending else audio
+                if tail:
+                    jobs.append(submit(bytes(tail)))
+        if live:
+            live.event("Processing", triggers.draft[-PREVIEW_CHARS:])
+        while action == "pending" or any(not job.done() for job in jobs):
+            block = stream.read(FRAME)
+            if len(block) != FRAME:
+                return "timeout"
+            buffered.append(block)
+            action = check()
+            if action == "cancel":
+                return action
+        if consume and consume() != ("ptt" if hold else "manual"):
+            return "cancel"
+        try:
+            texts = [clean_text(job.result()) for job in jobs]
+        except Exception:
+            stats["errors"] += 1
+            notice("Transcription failed. No message sent.")
+            return "record" if hold else "retry"
+        count_before = stats["commands"]
+        if hold:
+            # Treat command words literally in push-to-talk mode.
+            body = " ".join(texts)
+        else:
+            for text in texts:
+                triggers.recognize(text, frame, False)
+            body = triggers.delayed[1] if triggers.delayed else triggers.draft
+            triggers.sections.clear()
+            triggers.delayed = triggers.addressed = None
+        triggers.send(body, "manual")
+        if not hold and stats["commands"] == count_before:
+            return "manual"
+        reset_preview()
+        if live:
+            live.event("Listening")
+        return "record"
+
     for frame in count():
         triggers.expire(frame)
+        if follow and start is None and not pending and not pauses and not failed:
+            if follow.switch(triggers, frame):
+                audio.clear()
+                reset_preview()
+                if live:
+                    live.event("destination", follow.label)
+                    live.event("Draft" if triggers.draft else "Listening", triggers.draft)
         if frame % 2 == 0:
             action = check()
             if action != "record":
-                remaining = bool(pending or pauses or start is not None or failed)
-                if stats.get("detector") == "unavailable":
-                    remaining = True
-                draft = triggers.draft
-                if triggers.delayed and not remaining:
-                    draft = triggers.delayed[1]
-                return bytes(audio) if remaining else b"", action, draft
-        block = stream.read(FRAME)
+                result = gesture(action)
+                if result == "retry":
+                    failed, pending = True, None
+                    continue
+                if result != "record":
+                    return b"", result, ""
+                audio.clear()
+                pauses.clear()
+                start = pending = None
+                failed = False
+        block = buffered.popleft() if buffered else stream.read(FRAME)
         if len(block) != FRAME:
             break
+        if follow and follow.directory is None:
+            continue
         audio.extend(block)
         if len(audio) > WINDOW * FRAME:
             del audio[:FRAME]
@@ -433,6 +535,10 @@ def record(session, started, stats):
     def emit(body):
         collect()
         env = dict(os.environ, VOX_LIVE="1")
+        if follow:
+            if follow.directory is None:
+                raise ValueError("No current target")
+            env["RUNTIME_DIRECTORY"] = str(follow.directory)
         process = sp.Popen([ROOT / "send", "--stdin"], stdin=sp.PIPE, env=env)
         process.stdin.write(body.encode())
         process.stdin.close()
@@ -458,11 +564,14 @@ def record(session, started, stats):
                 tone("start")
                 if live:
                     live.event("Listening")
-                audio, action, draft = capture(mic.stdout, speech, check,
-                                               lambda data: pool.submit(transcribe, data), emit, stats,
-                                               display=display)
+                _, action, _ = capture(
+                    mic.stdout, speech, check, lambda data: pool.submit(transcribe, data),
+                    emit, stats, display=display,
+                    consume=lambda: control(session, started, consume=True))
                 stats["stop"] = "key" if action in ("pending", "manual") else action
             finally:
+                if session is not None:
+                    (session / "done").touch()
                 mic.terminate()
                 if live:
                     live.close()
@@ -470,33 +579,6 @@ def record(session, started, stats):
         collect(wait=True)
         if stats["commands"]:
             stats["accepted"] = stats["confirmed"] == stats["commands"]
-    while check() == "pending":
-        time.sleep(0.02)
-    if check() == "cancel":
-        stats["stop"] = "cancelled"
-        return
-    if not draft and len(audio) < RATE // 2:
-        return
-    tail = clean_text(transcribe(audio)) if audio else ""
-    wake = WAKE.match(tail)
-    if wake or CLEAR.fullmatch(tail):
-        stats["clears"] += 1
-        draft = ""
-        tail = tail[wake.end():] if wake else ""
-        if not WORD.search(tail):
-            return
-    text = (draft + " " + tail).strip()
-    if not text:
-        notice("No speech recognized.")
-        return
-    while (decision := control(session, started, finish=True)) == "pending":
-        time.sleep(0.02)
-    if decision == "cancel":
-        stats["stop"] = "cancelled"
-        return
-    manual = sp.run([ROOT / "send", "--stdin"], input=text.encode(), env=dict(os.environ, VOX_LIVE="1"),
-                    check=False).returncode == 0
-    stats["accepted"] = manual and stats.get("accepted", True)
 
 
 def report(session, stats):
@@ -513,7 +595,19 @@ if __name__ == "__main__":
     stats = {"model": "turbo" if TURBO else "handy"}
     try:
         try:
-            os.environ["VOX_DEST"] = runpy.run_path(str(ROOT / "send"))["select"](session)
+            sender = runpy.run_path(str(ROOT / "send"))
+            plugin = Path.home() / ".config/vox/follow.py"
+            if plugin.exists() and not os.getenv("VOX_HERE"):
+                if plugin.is_symlink() or plugin.stat().st_uid != os.getuid() or plugin.stat().st_mode & 0o022:
+                    raise ValueError("Unsafe focus plugin")
+                follow = runpy.run_path(str(plugin))["Follow"](session, sender)
+                follow.refresh()
+                if not follow.directory:
+                    raise ValueError("Missing target")
+                sender["connect"](**sender["read_target"](follow.directory / "target.json"))
+                os.environ["VOX_DEST"] = follow.label
+            else:
+                os.environ["VOX_DEST"] = sender["select"](session)
         except Exception:
             stats["missing_target"] = True
             notice("Ambiguous or unavailable thread. Run vox check. Microphone closed.")

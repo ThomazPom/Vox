@@ -126,7 +126,23 @@ check the thread before repeating yourself.
 
 ## 3. Speak
 
-Bind a desktop shortcut to the absolute path of `~/.local/bin/vox key`.
+For tap, double tap **and keyboard push-to-talk**, bind a GNOME custom
+shortcut to the matching command. Replace `~/.local/bin` with its absolute
+path in the desktop shortcut editor.
+
+| Physical key | Command |
+| --- | --- |
+| Key above Tab | `~/.local/bin/vox key --physical above-tab` |
+| Scroll Lock (recommended on US QWERTY) | `~/.local/bin/vox key --physical scroll-lock` |
+| F13 on a programmable keyboard | `~/.local/bin/vox key --physical f13` |
+
+Scroll Lock keeps backtick and tilde available for programming. The key
+above Tab was tested on a French keyboard. Scroll Lock and F13 are covered
+by simulated key tests, not physical hardware tests. Use only one binding.
+Vox checks the configured key state while the shortcut is held; it does not
+read a stream of keystrokes. Without access to the keyboard device, or if
+you use plain `vox key`, only taps are available.
+
 Press once to open the default microphone. **This mode can send messages.**
 Try saying “Hey Nova, list the files” and pause for four seconds. Use your
 chosen name in place of Nova.
@@ -137,7 +153,9 @@ chosen name in place of Nova.
 | “Thanks Nova” or “send now” | Send the draft immediately and keep listening |
 | “send” at the end | Wait four seconds before sending |
 | “clear” by itself | Discard the unsent draft |
-| Press the shortcut again | Finish and close the microphone |
+| Tap with a draft | Send and keep listening |
+| Tap without a draft | Close the microphone |
+| Hold for at least 500 ms | Replace the current draft with only the held speech. Release to send, then return to the previous microphone state. Voice commands are literal during a hold. |
 | Double tap within 500 ms | Cancel the remaining draft and close the microphone |
 
 “Hey Codex” also works. The standalone word “baby” is an additional immediate

@@ -19,6 +19,8 @@ commands.add_parser("mic", help="Test the default microphone and play back local
 commands.add_parser("transcribe", help="Transcribe mono 16 kHz s16le PCM from stdin locally")
 key = commands.add_parser("key", help="Toggle voice input")
 group = key.add_mutually_exclusive_group()
+group.add_argument("--physical", choices=["above-tab", "scroll-lock", "f13"],
+                   help="Enable tap, double tap and push-to-talk on this key")
 group.add_argument("--here", action="store_true")
 group.add_argument("--turbo", action="store_true")
 ptt = commands.add_parser("ptt", help="Read push-to-talk events from stdin")
@@ -34,4 +36,6 @@ elif args.action == "transcribe":
         parser.error("Expected up to five minutes of mono 16 kHz s16le PCM")
     print(runpy.run_path(str(root / "stream"))["transcribe"](audio))
 else:
+    if args.action == "key" and args.physical:
+        os.execv(root / "key", ["key", "--physical", args.physical])
     os.execv(root / args.action, sys.argv[1:])

@@ -95,7 +95,7 @@ class Ribbon:
     def paint(self, mode, text, suffix=""):
         color = COLORS[mode]
         label = os.environ.get("VOX_DEST")
-        prefix = f"{labels.get(label, label)} · " if label in ("Codex", "Here") else ""
+        prefix = f"{labels.get(label, label)} · " if label else ""
         status = GLib.markup_escape_text(f"{assistant} · {prefix}{labels.get(mode, mode)}{suffix}")
         self.mode.set_markup(f'<span foreground="{color}">●  {status}</span>')
         if mode == "Error":
@@ -210,7 +210,12 @@ class Preview:
             return True
         mode, value, suffix = json.loads(packet)
         self.active = time.monotonic()
-        if mode == "reset":
+        if mode == "destination":
+            os.environ["VOX_DEST"] = value
+            self.flash = self.last = None
+            self.state = ("Listening", "")
+            self.draft = self.partial = ""
+        elif mode == "reset":
             self.partial = ""
             self.streaming = False
             self.update_engine(reset=True)

@@ -1,8 +1,27 @@
 # Vox
 
-**Speak to an open Codex thread on Linux.** See a live caption while you talk.
-Handy transcribes on your machine. Vox sends text directly to the chosen
-thread without touching the clipboard, simulating keystrokes or switching windows.
+**Talk to Codex. Keep the agent you get when you type.**
+
+I built Vox because I liked talking to Codex but kept going back to the
+keyboard to get work done. Voice mode felt slow to me, and too often I got
+an acknowledgement when I wanted the agent to take action.
+
+Vox changes the input, not the agent. [Handy](https://github.com/cjpais/Handy)
+transcribes your speech locally. Vox sends ordinary text to your existing
+Codex thread, with its history, tools and permissions intact. No second
+conversation, clipboard paste or simulated keystrokes.
+
+Watch the words appear in a live ribbon, correct a running task mid-turn,
+or hold a headset gesture and release to send. For example, say **“Hey Vox,
+run the failing test and explain the first error.”** Pause for four seconds.
+The request lands in the same thread where you would have typed it.
+
+## What works today
+
+Built and tested with **GNOME Terminal 3.60 on Linux**, in a GNOME Wayland
+session with XWayland for the ribbon. The standard setup binds to one
+thread by ID. Following the focused tab requires a separate target resolver.
+Other terminals and desktops have not been verified.
 
 | What you want | What to run |
 | --- | --- |

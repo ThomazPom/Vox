@@ -1,9 +1,11 @@
 """Exercise physical keys and shortcut gestures without a real microphone."""
 
 from concurrent.futures import Future
+import fcntl
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -15,6 +17,24 @@ stream = runpy.run_path(str(ROOT / "handy-stream.py"))
 
 
 class Keyboard(unittest.TestCase):
+    def test_repeat_guard_runs_before_the_handler(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = Path(folder)
+            (runtime / "key").symlink_to("/bin/echo")
+            launcher = (ROOT / "vox").read_text().replace(
+                'root="$HOME/.local/state/vox"', 'root="$XDG_RUNTIME_DIR"')
+            self.assertIn('root="$XDG_RUNTIME_DIR"', launcher)
+
+            def invoke():
+                return subprocess.check_output(
+                    ["/bin/sh", "-c", launcher, "vox", "key", "--physical", "above-tab"],
+                    env=dict(os.environ, XDG_RUNTIME_DIR=folder), timeout=2, text=True)
+
+            with (runtime / "vox-key").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                self.assertEqual(invoke(), "")
+            self.assertEqual(invoke(), "--physical above-tab --locked\n")
+
     def test_key_positions(self):
         for name, code in (("above-tab", 41), ("scroll-lock", 70), ("f13", 183)):
             self.assertEqual(key["KEYS"][name], code)

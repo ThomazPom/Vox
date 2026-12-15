@@ -125,12 +125,17 @@ def deliver(take):
         ribbon.close()
 
 
-def gesture(now, down=None, *, here=False, turbo=False):
+def gesture(now, down=None, *, here=False, turbo=False, inherited=False):
     """Handle a tap or a live hold supplied by any shortcut adapter.
 
     A source must raise OSError if the release can no longer be trusted.
     """
-    with (RUNTIME / "vox-key").open("a+") as lock:
+    path = RUNTIME / "vox-key"
+    with (os.fdopen(9, "a") if inherited else path.open("a")) as lock:
+        if inherited:
+            os.set_inheritable(lock.fileno(), False)
+            if not os.path.samestat(os.fstat(lock.fileno()), path.stat()):
+                raise ValueError("Invalid shortcut lock")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -148,20 +153,20 @@ def gesture(now, down=None, *, here=False, turbo=False):
     deliver(take)
 
 
-def press(physical=None, *, here=False, turbo=False):
+def press(physical=None, *, here=False, turbo=False, inherited=False):
     now = time.monotonic_ns()
     code = KEYS.get(physical)
     fd = keyboard(code) if code else None
     if fd is None:
-        return gesture(now, here=here, turbo=turbo)
+        return gesture(now, here=here, turbo=turbo, inherited=inherited)
     with os.fdopen(fd, "rb", buffering=0) as device:
-        return gesture(now, lambda: pressed(device, code), here=here, turbo=turbo)
+        return gesture(now, lambda: pressed(device, code), here=here, turbo=turbo, inherited=inherited)
 
 
 if __name__ == "__main__":
     try:
         press(sys.argv[2] if sys.argv[1:2] == ["--physical"] else None,
-              here="--here" in sys.argv, turbo="--turbo" in sys.argv)
+              here="--here" in sys.argv, turbo="--turbo" in sys.argv, inherited="--locked" in sys.argv)
     except Exception:
         sp.run(["notify-send", "--transient", "-t", "2400", "Vox",
                 "Shortcut interrupted. Check the microphone and target."])

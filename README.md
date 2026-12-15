@@ -50,7 +50,7 @@ Use Python 3.11+ with compatible model wheels. On Debian-based systems:
 
 ```sh
 sudo apt install python3-pip python3-numpy python3-websockets python3-gi python3-gi-cairo \
-  gir1.2-gtk-3.0 pulseaudio-utils libnotify-bin
+  gir1.2-gtk-3.0 pulseaudio-utils libnotify-bin util-linux
 ```
 
 Install [Handy](https://github.com/cjpais/Handy/releases/tag/v0.10.3) as
@@ -148,6 +148,8 @@ one of the commands below. Use the absolute path printed by `vox shortcut`.
 Scroll Lock keeps backtick and tilde available for programming. The key
 above Tab was tested on a French keyboard. Scroll Lock and F13 are covered
 by simulated key tests, not physical hardware tests. Use only one binding.
+The physical shortcuts above use `flock` to discard desktop repeats before
+starting Python, without changing your keyboard's repeat settings.
 Vox checks the configured key state while the shortcut is held; it does not
 read a stream of keystrokes. Without access to the keyboard device, or if
 you use plain `vox key`, only taps are available.
@@ -199,6 +201,12 @@ To stop a running session from a shell: `systemctl --user stop vox-stream.servic
 Vox works on its own. If you maintain a controller, you can add Vox support
 without changing Vox. Your application handles the hardware and translates
 gestures into events. Vox handles microphone capture and transcription.
+
+**Working example:** [XM5-PTT](https://github.com/ThomazPom/XM5-PTT) turns
+the touch panel on a Sony WH-1000XM5 into a wireless push-to-talk button.
+Swipe forward and hold to talk, then lift your finger to finish. With both
+projects installed, try `xm5-ptt vox` for a local transcript. Run `vox check`
+before using `xm5-ptt vox --send` to send on release.
 
 Start `vox ptt` as a child process. Write one JSON object per line to its
 standard input and flush each line immediately. Send events, not audio.

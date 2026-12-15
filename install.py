@@ -31,6 +31,8 @@ def main():
     parser.add_argument("--assets", type=Path, help="Directory containing trusted local models")
     parser.add_argument("--offline", action="store_true", help="Do not fetch missing models")
     args = parser.parse_args()
+    if not os.access("/usr/bin/flock", os.X_OK):
+        parser.error("Install util-linux for the keyboard repeat guard")
     for path in (CONFIG, STATE, BIN):
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         if path.is_symlink() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o022:
@@ -65,7 +67,7 @@ def main():
     for module, dest in [("codex", "send"), ("key", "key"), ("live", "live"),
                          ("stream", "stream"), ("mic", "mic")]:
         write(STATE / dest, (SRC / f"handy-{module}.py").read_bytes(), 0o700)
-    for filename in ("language.py", "ptt.py", "shortcut.py"):
+    for filename in ("language.py", "ptt.py", "shortcut.py", "cli.py"):
         write(STATE / filename, (SRC / filename).read_bytes())
     write(BIN / "vox", (SRC / "vox").read_bytes(), 0o700)
     print(f"Installed {BIN / 'vox'} | assistant: {name} | language: {active}")

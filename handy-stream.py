@@ -281,6 +281,12 @@ def detector():
 
 def control(session, started, *, consume=False):
     """Resolve one key gesture under the same lock as the shortcut."""
+    owner = os.getenv("VOX_SHORTCUT_PID")
+    if owner:
+        try:
+            os.kill(int(owner), 0)
+        except (OSError, ValueError):
+            return "cancel"
     with (session.parent / "vox-press").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         path = session / "presses"

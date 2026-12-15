@@ -38,13 +38,13 @@ def keyboard(code):
 
 
 def start(now, here, turbo):
-    env = dict(os.environ, VOX_HERE="")
+    env = dict(os.environ, VOX_HERE="", VOX_SHORTCUT_PID=os.getenv("VOX_SHORTCUT_PID", ""))
     if here:
         if not env.get("CODEX_THREAD_ID"):
             raise SystemExit("Run --here from a local Codex thread.")
         env["VOX_HERE"] = json.dumps(dict(cwd=str(Path.cwd()), tid=env["CODEX_THREAD_ID"]))
     sp.run(["systemd-run", "--user", "--collect", "--quiet", "--unit=" + NAME,
-            "--setenv=VOX_HERE", "--property=Type=exec", "--property=RuntimeDirectory=" + NAME,
+            "--setenv=VOX_HERE", "--setenv=VOX_SHORTCUT_PID", "--property=Type=exec", "--property=RuntimeDirectory=" + NAME,
             "--property=RuntimeDirectoryMode=0700", "--property=StandardOutput=null",
             "--property=StandardError=null", str(ROOT / "stream"), str(now),
             *(["--turbo"] if turbo else [])], check=True, env=env)
@@ -125,8 +125,11 @@ def deliver(take):
         ribbon.close()
 
 
-def press(physical=None, *, here=False, turbo=False):
-    now = time.monotonic_ns()
+def gesture(now, down=None, *, here=False, turbo=False):
+    """Handle a tap or a live hold supplied by any shortcut adapter.
+
+    A source must raise OSError if the release can no longer be trusted.
+    """
     with (RUNTIME / "vox-key").open("a+") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -135,19 +138,24 @@ def press(physical=None, *, here=False, turbo=False):
         active = (RUNTIME / NAME).is_dir()
         if active and (here or turbo):
             raise SystemExit("Already recording")
-        code = KEYS.get(physical)
-        fd = keyboard(code) if code else None
-        if fd is None:
+        if down is None or not down():
             return signal_session(now) if active else start(now, here, turbo)
-        with os.fdopen(fd, "rb", buffering=0) as device:
-            def down():
-                return pressed(device, code)
-            if active:
-                return signal_session(now, down)
-            take = cold_capture(down, now)
-            if not take:
-                return start(now, here, turbo)
+        if active:
+            return signal_session(now, down)
+        take = cold_capture(down, now)
+        if not take:
+            return start(now, here, turbo)
     deliver(take)
+
+
+def press(physical=None, *, here=False, turbo=False):
+    now = time.monotonic_ns()
+    code = KEYS.get(physical)
+    fd = keyboard(code) if code else None
+    if fd is None:
+        return gesture(now, here=here, turbo=turbo)
+    with os.fdopen(fd, "rb", buffering=0) as device:
+        return gesture(now, lambda: pressed(device, code), here=here, turbo=turbo)
 
 
 if __name__ == "__main__":

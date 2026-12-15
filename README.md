@@ -30,12 +30,15 @@ The request lands in the same thread where you would have typed it.
 Built and tested with **GNOME Terminal 3.60 on Linux**, in a GNOME Wayland
 session with XWayland for the ribbon. The standard setup binds to one
 thread by ID. Following the focused tab requires a separate target resolver.
-Other terminals and desktops have not been verified.
+The shortcut can come from a desktop command or the XDG GlobalShortcuts
+portal. The portal adapter has been tested on an isolated D-Bus session.
+Other terminals and physical desktop environments have not been verified.
 
 | What you want | What to run |
 | --- | --- |
 | Test the microphone without Codex | `vox mic` |
 | Verify the destination without sending | `vox check` |
+| Inspect available desktop shortcut options | `vox shortcut` |
 | Start continuous dictation | `vox key` |
 | Try a headset without sending | `xm5-ptt vox` |
 | Send only when you release the gesture | `xm5-ptt vox --send` |
@@ -126,9 +129,16 @@ check the thread before repeating yourself.
 
 ## 3. Speak
 
-For tap, double tap **and keyboard push-to-talk**, bind a GNOME custom
-shortcut to the matching command. Replace `~/.local/bin` with its absolute
-path in the desktop shortcut editor.
+Run `vox shortcut` to see the available options and exact local commands.
+It does not register a shortcut or start recording. **Use one adapter at a
+time.** Switching adapters does not change your speech model or thread.
+
+### Option A: custom command
+
+Use your desktop's shortcut editor (for example GNOME, KDE Plasma or Xfce)
+or window manager to run a command on key press. Disable repeat if available.
+Use `vox key` for taps only. For holds, bind the matching physical key to
+one of the commands below. Use the absolute path printed by `vox shortcut`.
 
 | Physical key | Command |
 | --- | --- |
@@ -142,6 +152,28 @@ by simulated key tests, not physical hardware tests. Use only one binding.
 Vox checks the configured key state while the shortcut is held; it does not
 read a stream of keystrokes. Without access to the keyboard device, or if
 you use plain `vox key`, only taps are available.
+
+### Option B: XDG desktop portal
+
+If `vox shortcut` detects GlobalShortcuts, try this in a terminal:
+
+```sh
+vox shortcut --portal --test
+```
+
+Choose the shortcut in the desktop prompt if offered. Press and release it.
+Check that you see both a tap and a hold. This test never opens the microphone
+or contacts Codex. The desktop may remember a shortcut you approve. If events
+are missing, use option A instead. Press Ctrl+C to exit the test.
+
+For real dictation run `vox shortcut --portal` and keep that process running.
+The portal supplies both edges, so Vox does not access keyboard devices in
+this mode. Ctrl+C disconnects the shortcut; a continuous session started by
+this listener cancels when its owner exits. Vox does not install an autostart
+entry. The portal changes only the trigger: a working systemd user session,
+audio stack and X11 or XWayland for captions are still required.
+
+### Gestures
 
 Press once to open the default microphone. **This mode can send messages.**
 Try saying “Hey Nova, list the files” and pause for four seconds. Use your
@@ -171,10 +203,14 @@ Check the transcript. Only after `vox check` succeeds, use
 `xm5-ptt vox --send`. No wake word is required. The headset source is
 selected explicitly; a missing source is not replaced by the laptop microphone.
 
-Other controllers can pipe newline-delimited JSON to `vox ptt`. Each take
+### Other controllers
+
+The controller sends events, not audio. Pipe newline-delimited JSON to
+`vox ptt` on standard input. Each take
 starts with `{"event":"down","id":1,"source":"bluez_input.example.0"}` and
 ends with a matching `up` or `cancel`. By default this prints transcripts
-locally. With `--send` it sends text to Codex.
+locally. With `--send` it sends text to Codex. This input is independent
+of the keyboard and portal adapters and does not display the live ribbon.
 
 ## Privacy and troubleshooting
 
@@ -197,7 +233,8 @@ locally. With `--send` it sends text to Codex.
 VOX_TEST_DISPLAY=1 xvfb-run -a /usr/bin/python3 -B -m unittest discover
 ```
 
-The second command also tests the ribbon. Tests need no real thread or microphone.
+The second command also tests the ribbon. The shortcut integration test uses
+`dbus-run-session`. Tests need no real thread or microphone.
 
 ## License
 

@@ -226,9 +226,30 @@ For example, replace `example_input` with a source name from
   after the user opts in and `vox check` succeeds. The destination is
   selected at press time. No wake word is required.
 
-This interface is independent of the desktop shortcut and does not display
-the live ribbon. Device setup and gesture instructions belong in the
-controller's documentation.
+This interface displays the live ribbon during a hold, independently of
+the desktop shortcut. Device setup belongs in the controller's documentation.
+
+### Continuous input
+
+Run `vox listen --source example_input` with a dedicated stdin pipe. Write
+`clear` or `send` followed by a newline and flush. Both commands keep the
+microphone open, even with an empty draft. Spoken commands still apply.
+Close the pipe to discard the current draft and stop this listener.
+Transcripts go to stdout unless you explicitly add `--send`. The listener
+uses the specified source, never the default microphone as a fallback.
+
+### Show a controller message
+
+```sh
+vox message --source XM5 "Center push-to-talk"
+```
+
+Any local application can show plain text in the ribbon for 2.2 seconds.
+This works even when dictation is off. It does not open a microphone, load a
+speech model, send to Codex or create a desktop notification. The command
+returns when the message disappears. Use a child process in an event loop.
+Source labels accept 1–32 characters, messages 1–512. The active language
+pack can translate an exact message through its `labels` map.
 
 ## Privacy and troubleshooting
 

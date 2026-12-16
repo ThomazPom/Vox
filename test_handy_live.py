@@ -11,6 +11,17 @@ from unittest.mock import patch
 
 @unittest.skipUnless(os.environ.get("VOX_TEST_DISPLAY"), "run under Xvfb")
 class Width(unittest.TestCase):
+    def test_controller_message(self):
+        live = runpy.run_path(str(Path(__file__).with_name("handy-live.py")))
+        with patch.dict(live["labels"], {"ready": "System ready"}):
+            ribbon = live["Ribbon"](message=("A & B", "ready"))
+        self.addCleanup(ribbon.win.destroy)
+        self.assertEqual(ribbon.mode.get_text(), "●  A & B")
+        self.assertEqual(ribbon.text.get_text(), "System ready")
+        ribbon.paint("Preview", "<b>Text</b>\nonly", source="<test>")
+        self.assertEqual(ribbon.mode.get_text(), "●  <test>")
+        self.assertEqual(ribbon.text.get_text(), "<b>Text</b> only")
+
     def test_destination_and_transitions(self):
         live = runpy.run_path(str(Path(__file__).with_name("handy-live.py")))
         for label in ("Codex", "Here"):

@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import select
 import socket
 import shutil
 import subprocess as sp
@@ -22,6 +23,8 @@ import wave
 
 ROOT = Path(__file__).resolve().parent
 TURBO = __name__ == "__main__" and sys.argv[2:] == ["--turbo"]
+SOURCE = sys.argv[3] if __name__ == "__main__" and sys.argv[2:3] == ["--source"] else None
+LOCAL_ONLY = SOURCE is not None and sys.argv[4:] != ["--send"]
 
 RATE = 16000
 FRAME = 512 * 2
@@ -279,6 +282,34 @@ def detector():
     return speech
 
 
+class Controller:
+    """Keep commands pending until the audio loop handles them. EOF cancels."""
+    def __init__(self, fd):
+        self.fd = fd
+        self.buffer = b""
+        self.action = "record"
+
+    def __call__(self, *, consume=False):
+        if select.select([self.fd], [], [], 0)[0]:
+            chunk = os.read(self.fd, 256)
+            self.buffer += chunk
+            if not chunk or len(self.buffer) > 256:
+                self.action = "cancel"
+            while b"\n" in self.buffer and self.action != "cancel":
+                line, self.buffer = self.buffer.split(b"\n", 1)
+                if line == b"clear":
+                    self.action = "clear"
+                elif line == b"send":
+                    if self.action != "clear":
+                        self.action = "manual"
+                else:
+                    self.action = "cancel"
+        action = self.action
+        if consume and action != "cancel":
+            self.action = "record"
+        return action
+
+
 def control(session, started, *, consume=False):
     """Resolve one key gesture under the same lock as the shortcut."""
     owner = os.getenv("VOX_SHORTCUT_PID")
@@ -341,6 +372,21 @@ def capture(stream, speech, check, submit, emit, stats=None, *, display=None, co
     stats["manual"] = 0
 
     def gesture(action):
+        def clear():
+            if pending:
+                pending.cancel()
+            triggers.sections.clear()
+            triggers.addressed = triggers.delayed = None
+            stats["clears"] += 1
+            buffered.clear()
+            reset_preview()
+            if live:
+                live.event("Listening")
+                live.event("flash", "", "Cleared")
+            return "record"
+
+        if action == "clear":
+            return clear() if consume() == "clear" else "cancel"
         # Wait for release or a second tap without dropping the next sentence.
         held = bytearray()
         while action == "holding":
@@ -385,8 +431,12 @@ def capture(stream, speech, check, submit, emit, stats=None, *, display=None, co
             action = check()
             if action == "cancel":
                 return action
-        if consume and consume() != ("ptt" if hold else "manual"):
-            return "cancel"
+        if consume:
+            result = consume()
+            if result == "clear":
+                return clear()
+            if result != ("ptt" if hold else "manual"):
+                return "cancel"
         try:
             texts = [clean_text(job.result()) for job in jobs]
         except Exception:
@@ -404,7 +454,7 @@ def capture(stream, speech, check, submit, emit, stats=None, *, display=None, co
             triggers.sections.clear()
             triggers.delayed = triggers.addressed = None
         triggers.send(body, "manual")
-        if not hold and stats["commands"] == count_before:
+        if not SOURCE and not hold and stats["commands"] == count_before:
             return "manual"
         reset_preview()
         if live:
@@ -524,8 +574,10 @@ def record(session, started, stats):
         notice("Speech detection unavailable. Press the shortcut to send.")
         speech = lambda block: False
 
+    controller = Controller(sys.stdin.fileno()) if SOURCE else None
+
     def check():
-        return control(session, started)
+        return controller() if controller else control(session, started)
 
     deliveries = {}
 
@@ -539,6 +591,9 @@ def record(session, started, stats):
                 del deliveries[process]
 
     def emit(body):
+        if LOCAL_ONLY:
+            print(body, flush=True)
+            return
         collect()
         env = dict(os.environ, VOX_LIVE="1")
         if follow:
@@ -559,10 +614,12 @@ def record(session, started, stats):
             stats["no_ribbon"] = True
             notice("Ribbon unavailable · press the shortcut to stop recording")
 
-    if check() != "record":
+    initial = check()
+    if initial == "cancel" or (not controller and initial != "record"):
         return
+    device = ["--device=" + SOURCE, "--property=node.dont-reconnect=true"] if SOURCE else []
     with ThreadPoolExecutor(max_workers=1) as pool:
-        with sp.Popen(["/usr/bin/parec", "--raw", "--format=s16le", "--channels=1",
+        with sp.Popen(["/usr/bin/parec", *device, "--raw", "--format=s16le", "--channels=1",
                        "--rate=16000", "--latency-msec=50"], stdout=sp.PIPE) as mic:
             try:
                 if not mic.stdout.peek(1):
@@ -573,7 +630,7 @@ def record(session, started, stats):
                 _, action, _ = capture(
                     mic.stdout, speech, check, lambda data: pool.submit(transcribe, data),
                     emit, stats, display=display,
-                    consume=lambda: control(session, started, consume=True))
+                    consume=lambda: controller(consume=True) if controller else control(session, started, consume=True))
                 stats["stop"] = "key" if action in ("pending", "manual") else action
             finally:
                 if session is not None:
@@ -603,7 +660,9 @@ if __name__ == "__main__":
         try:
             sender = runpy.run_path(str(ROOT / "send"))
             plugin = Path.home() / ".config/vox/follow.py"
-            if plugin.exists() and not os.getenv("VOX_HERE"):
+            if LOCAL_ONLY:
+                os.environ["VOX_DEST"] = "Preview"
+            elif plugin.exists() and not os.getenv("VOX_HERE"):
                 if plugin.is_symlink() or plugin.stat().st_uid != os.getuid() or plugin.stat().st_mode & 0o022:
                     raise ValueError("Unsafe focus plugin")
                 follow = runpy.run_path(str(plugin))["Follow"](session, sender)
@@ -629,4 +688,5 @@ if __name__ == "__main__":
         notice("Dictation failed. Check the thread before retrying.")
         sys.exit(1)
     finally:
-        report(session, stats)
+        if not SOURCE:
+            report(session, stats)

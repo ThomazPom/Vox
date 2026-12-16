@@ -31,7 +31,7 @@ COLORS = {
 
 
 class Ribbon:
-    def __init__(self):
+    def __init__(self, message=None):
         win = self.win = Gtk.Window(type=Gtk.WindowType.POPUP)
         title = "Dictation · local preview"
         win.set_title(labels.get(title, title))
@@ -70,7 +70,11 @@ class Ribbon:
         screen.connect("monitors-changed", self.fit)
         win.realize()
         win.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
-        self.paint("Listening", "")
+        if message is None:
+            self.paint("Listening", "")
+        else:
+            source, text = message
+            self.paint("Preview", labels.get(text, text), source=source)
         win.show_all()
 
     def area(self):
@@ -92,11 +96,13 @@ class Ribbon:
         self.win.set_size_request(width, -1)
         self.win.resize(1, 1)
 
-    def paint(self, mode, text, suffix=""):
+    def paint(self, mode, text, suffix="", *, source=None):
         color = COLORS[mode]
         label = os.environ.get("VOX_DEST")
         prefix = f"{labels.get(label, label)} · " if label else ""
         status = GLib.markup_escape_text(f"{assistant} · {prefix}{labels.get(mode, mode)}{suffix}")
+        if source:
+            status = GLib.markup_escape_text(" ".join(source.split()))
         self.mode.set_markup(f'<span foreground="{color}">●  {status}</span>')
         if mode == "Error":
             text = labels.get(text, text)
@@ -250,6 +256,11 @@ class Preview:
 
 
 if __name__ == "__main__":
-    with socket.socket(fileno=int(sys.argv[1])) as channel:
-        preview = Preview(channel)
+    if sys.argv[1] == "--message":
+        ribbon = Ribbon(message=sys.argv[2:])
+        GLib.timeout_add(2200, Gtk.main_quit)
         Gtk.main()
+    else:
+        with socket.socket(fileno=int(sys.argv[1])) as channel:
+            preview = Preview(channel)
+            Gtk.main()

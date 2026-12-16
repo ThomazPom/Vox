@@ -12,16 +12,18 @@ LIMIT = 300
 RATE = 32000
 
 
-async def collect(process):
+async def collect(process, ribbon=None):
     audio = bytearray()
     while block := await process.stdout.read(4096):
         audio.extend(block)
+        if ribbon:
+            ribbon.put(b"A" + block)
         if len(audio) > RATE * LIMIT:
             raise ValueError("Recording too long")
     return bytes(audio)
 
 
-async def capture(reader, event, resolve):
+async def capture(reader, event, resolve, ribbon=None):
     source = event["source"]
     if (event["event"] != "down" or type(event["id"]) is not int
             or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,200}", source)
@@ -31,7 +33,7 @@ async def capture(reader, event, resolve):
         "parec", "--device=" + source, "--property=node.dont-reconnect=true",
         "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=30",
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-    recording = asyncio.create_task(collect(process))
+    recording = asyncio.create_task(collect(process, ribbon))
     release = asyncio.create_task(reader.readline())
     try:
         target = await asyncio.to_thread(resolve)
@@ -81,7 +83,12 @@ async def run(reader, send):
         while line := await reader.readline():
             try:
                 event = json.loads(line)
-                take = await capture(reader, event, resolve)
+                ribbon = voice["Live"]()
+                try:
+                    ribbon.event("Preview")
+                    take = await capture(reader, event, resolve, ribbon)
+                finally:
+                    ribbon.close()
                 if take:
                     jobs.create_task(finish(take, voice, client, send))
             except Exception:

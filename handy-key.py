@@ -89,6 +89,7 @@ def cold_capture(down, now):
             try:
                 sender = runpy.run_path(str(ROOT / "send"))
                 target = pool.submit(sender["default_target"])
+                attached = False
                 while down():
                     elapsed = time.monotonic_ns() - now
                     if elapsed >= LIMIT:
@@ -99,6 +100,9 @@ def cold_capture(down, now):
                         ribbon.event("Preview")
                         if audio:
                             ribbon.put(b"A" + audio)
+                    if ribbon and target.done() and not attached:
+                        ribbon.target(target.result())
+                        attached = True
                     if select.select([mic.stdout], [], [], .012)[0]:
                         block = os.read(mic.stdout.fileno(), 4096)
                         if not block:
@@ -106,6 +110,10 @@ def cold_capture(down, now):
                         audio.extend(block)
                         if ribbon:
                             ribbon.put(b"A" + block)
+            except BaseException:
+                if ribbon:
+                    ribbon.close()
+                raise
             finally:
                 mic.terminate()
         if ribbon:

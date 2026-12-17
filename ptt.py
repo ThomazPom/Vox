@@ -37,6 +37,8 @@ async def capture(reader, event, resolve, ribbon=None):
     release = asyncio.create_task(reader.readline())
     try:
         target = await asyncio.to_thread(resolve)
+        if ribbon:
+            ribbon.target(target)
         done, _ = await asyncio.wait([recording, release], timeout=LIMIT,
                                      return_when=asyncio.FIRST_COMPLETED)
         if release not in done or recording in done or process.returncode is not None:

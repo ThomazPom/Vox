@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Show optional live captions in a non-interactive GTK ribbon."""
+"""Show optional live captions in a desktop ribbon or in Codex."""
 
 
 import json
@@ -31,6 +31,8 @@ if os.getenv("VOX_TEST_DISPLAY"):
 ROOT = Path(__file__).resolve().parent
 language = runpy.run_path(str(ROOT / "language.py"))
 codex_ui = runpy.run_path(str(ROOT / "codex_ui.py"))
+ribbon_io = runpy.run_path(str(ROOT / "ribbon.py"))
+Recognizer = runpy.run_path(str(ROOT / "kroko.py"))["Kroko"]
 lang, labels, _ = language["load"]() if __name__ == "__main__" else ("en", {}, {})
 assistant = language["assistant"]() if __name__ == "__main__" else "Vox"
 MARGIN = 12
@@ -122,33 +124,62 @@ class Ribbon:
         self.fit()
 
 
-class Kroko:
-    def __init__(self):
-        files = {name: ROOT / ("kroko-" + lang) / (name + ".onnx")
-                 for name in ("encoder", "decoder", "joiner")}
-        files["tokens"] = ROOT / ("kroko-" + lang) / "tokens.txt"
-        if not all(path.is_file() and path.stat().st_size for path in files.values()):
-            raise FileNotFoundError("Incomplete Kroko model")
-        sys.path.insert(0, str(ROOT / "sherpalib"))
-        import numpy as np
-        import sherpa_onnx
-        self.np = np
-        self.rec = sherpa_onnx.OnlineRecognizer.from_transducer(
-            **{name: str(path) for name, path in files.items()}, num_threads=1)
-        self.reset()
+def kroko():
+    return Recognizer(ROOT / ("kroko-" + lang), ROOT / "sherpalib")
 
-    def reset(self):
-        self.stream = self.rec.create_stream()
 
-    def feed(self, pcm):
-        if pcm is None:
-            samples = self.np.zeros(25600, dtype=self.np.float32)
+class Desktop:
+    def __init__(self, message=None):
+        self.message = message
+        self.external = self.local = None
+        command, self.auto = ribbon_io["selection"](ROOT)
+        if command:
+            try:
+                self.external = ribbon_io["ExternalRibbon"](command)
+            except OSError as error:
+                self.failed(error)
         else:
-            samples = self.np.frombuffer(pcm, dtype="<i2").astype(self.np.float32) / 32768
-        self.stream.accept_waveform(16000, samples)
-        while self.rec.is_ready(self.stream):
-            self.rec.decode_stream(self.stream)
-        return self.rec.get_result(self.stream).strip()
+            self.open_local()
+
+    def open_local(self):
+        try:
+            desktop_ui()
+            if not Gtk.init_check()[0]:
+                raise RuntimeError("no local graphical display")
+            self.local = Ribbon(self.message)
+        except (ImportError, ValueError, RuntimeError) as error:
+            print(f"Vox ribbon: {error}", file=sys.stderr)
+
+    def failed(self, error):
+        print(f"Vox ribbon: {error}", file=sys.stderr)
+        if self.external is not None:
+            self.external.close()
+            self.external = None
+        if self.auto:
+            self.open_local()
+
+    def paint(self, mode, text, suffix=""):
+        if self.external is not None:
+            destination = os.environ.get("VOX_DEST")
+            prefix = f"{labels.get(destination, destination)} · " if destination else ""
+            label = f"{assistant} · {prefix}{labels.get(mode, mode)}{suffix}"
+            if self.message:
+                label, text = self.message
+                text = labels.get(text, text)
+            elif mode == "Error":
+                text = labels.get(text, text)
+            try:
+                self.external.paint(mode, label, text[-768:])
+            except OSError as error:
+                self.failed(error)
+        if self.local is not None and not self.message:
+            self.local.paint(mode, text, suffix)
+
+    def close(self):
+        if self.external is not None:
+            self.external.close()
+        if self.local is not None:
+            self.local.win.destroy()
 
 
 class Vosk:
@@ -173,7 +204,7 @@ class Vosk:
 class Preview:
     def __init__(self, channel, display="desktop"):
         self.channel = channel
-        self.ribbon = Ribbon() if display in ("desktop", "both") else None
+        self.ribbon = Desktop() if display in ("desktop", "both") else None
         self.codex = display in ("codex", "both")
         self.caption = None
         self.loop = GLib.MainLoop()
@@ -191,7 +222,7 @@ class Preview:
         GLib.idle_add(self.load)
 
     def load(self):
-        for engine in ((Kroko, Vosk) if lang == "fr" else (Kroko,)):
+        for engine in ((kroko, Vosk) if lang == "fr" else (kroko,)):
             try:
                 self.engine = engine()
                 break
@@ -212,7 +243,7 @@ class Preview:
                 self.partial = text
         except Exception:
             try:
-                self.engine = Vosk() if isinstance(self.engine, Kroko) else None
+                self.engine = Vosk() if isinstance(self.engine, Recognizer) else None
             except Exception:
                 self.engine = None
 
@@ -267,10 +298,9 @@ class Preview:
         view = (mode, text, suffix)
         if self.flash and now < self.until and mode != "Preview":
             view = self.flash
-        if view != self.last:
-            if self.ribbon:
-                self.ribbon.paint(*view)
-            self.last = view
+        if self.ribbon and (view != self.last or self.ribbon.external is not None):
+            self.ribbon.paint(*view)
+        self.last = view
         if self.caption:
             shown_mode, shown_text, shown_suffix = view
             self.caption.paint(labels.get(shown_mode, shown_mode) + shown_suffix, shown_text)
@@ -282,24 +312,34 @@ class Preview:
         finally:
             if self.caption:
                 self.caption.close()
+            if self.ribbon:
+                self.ribbon.close()
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "--message":
-        desktop_ui()
-        ribbon = Ribbon(message=sys.argv[2:])
-        GLib.timeout_add(2200, Gtk.main_quit)
-        Gtk.main()
+        desktop = Desktop(sys.argv[2:])
+        loop = GLib.MainLoop()
+
+        def paint_message():
+            desktop.paint("Preview", "")
+            if not (desktop.external or desktop.local):
+                GLib.idle_add(loop.quit)
+                return False
+            return True
+
+        try:
+            if paint_message():
+                GLib.timeout_add(100, paint_message)
+                GLib.timeout_add(2200, loop.quit)
+                loop.run()
+        finally:
+            desktop.close()
+        if not (desktop.external or desktop.local):
+            sys.exit(1)
     else:
         display = codex_ui["settings"]()["display"]
-        if display == "desktop":
-            desktop_ui()
-        elif display == "both":
-            try:
-                desktop_ui()
-                if not Gtk.init_check()[0]:
-                    display = "codex"
-            except ImportError:
-                display = "codex"
+        if os.environ.get("VOX_RIBBON"):
+            display = "both" if display == "codex" else display
         with socket.socket(fileno=int(sys.argv[1])) as channel:
             Preview(channel, display).run()

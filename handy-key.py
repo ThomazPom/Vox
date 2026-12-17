@@ -43,8 +43,10 @@ def start(now, here, turbo):
         if not env.get("CODEX_THREAD_ID"):
             raise SystemExit("Run --here from a local Codex thread.")
         env["VOX_HERE"] = json.dumps(dict(cwd=str(Path.cwd()), tid=env["CODEX_THREAD_ID"]))
+    ribbon_env = ["--setenv=VOX_RIBBON"] if "VOX_RIBBON" in env else []
     sp.run(["systemd-run", "--user", "--collect", "--quiet", "--unit=" + NAME,
-            "--setenv=VOX_HERE", "--setenv=VOX_SHORTCUT_PID", "--property=Type=exec", "--property=RuntimeDirectory=" + NAME,
+            "--setenv=VOX_HERE", "--setenv=VOX_SHORTCUT_PID", *ribbon_env,
+            "--property=Type=exec", "--property=RuntimeDirectory=" + NAME,
             "--property=RuntimeDirectoryMode=0700", "--property=StandardOutput=null",
             "--property=StandardError=null", str(ROOT / "stream"), str(now),
             *(["--turbo"] if turbo else [])], check=True, env=env)

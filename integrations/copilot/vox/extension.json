@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "commands": [
+    { "name": "vox", "description": "Start, send, or cancel a dictation in this Copilot session" }
+  ]
+}

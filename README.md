@@ -312,6 +312,81 @@ returns when the message disappears. Use a child process in an event loop.
 Source labels accept 1–32 characters, messages 1–512. The active language
 pack can translate an exact message through its `labels` map.
 
+## 5. Choose the recording host and display
+
+The microphone and both speech passes run on the recording host. A renderer
+receives captions only and can run on a different desktop. The assistant
+integration owns the selected CLI session; Vox does not inject keystrokes or
+install an OS key hook for these CLI integrations.
+
+| Recording host | Desktop ribbon | In the CLI |
+|---|---|---|
+| Linux | Local GTK | Codex MCP status-line provider or Copilot extension |
+| WSL | Windows host by default, or local GTK with `VOX_RIBBON=local` | Same integrations for the CLI running in WSL |
+| Native Windows | Native ribbon without focus or taskbar button | Copilot extension with the native recorder; the Codex provider and App Server connector have not been ported to Windows |
+
+`VOX_RIBBON=auto` uses the Windows host renderer on WSL when Windows Python
+(`py.exe`) is available. `VOX_RIBBON=local` keeps GTK on the WSL side.
+For another renderer, set `VOX_RIBBON` to a JSON argument array. It receives
+UTF-8 JSON Lines over stdin, for example
+`{"mode":"Preview","label":"Vox · Preview","text":"Hello"}`. Close the display
+on EOF. No audio crosses this interface.
+
+### Native Windows recorder
+
+From the Vox checkout in PowerShell, with native 64-bit Python 3.12:
+
+```powershell
+py -3.12 -m venv "$env:LOCALAPPDATA\Vox\venv"
+$voxPython = "$env:LOCALAPPDATA\Vox\venv\Scripts\python.exe"
+& $voxPython -m pip install --only-binary=:all: -r .\requirements-windows.txt
+& $voxPython .\vox-windows.py --lang fr download-model
+& $voxPython .\vox-windows.py --lang fr record
+```
+
+Press Enter to finalize or Escape to discard. `devices` lists the native
+input device indexes for `record --source INDEX`. `ptt` uses the JSON Lines
+controller API above with `"source":"default"` or a device index as a
+string. The default final transcript comes from Kroko; use
+`--handy 'C:\path\Handy.exe'` before `record` or `ptt` to use an installed
+native Handy model for the final pass. `--no-ribbon` disables the desktop
+display. Neither command starts WSL or sends to an assistant on its own.
+
+### Copilot CLI extension
+
+Copy [`integrations/copilot/vox`](integrations/copilot/vox) into your Copilot
+configuration directory under `extensions/vox`. Enable extensions as
+allowed by your Copilot settings and policy. Add `config.json` to that copy
+with `backend` (an executable and arguments, no shell) and `source`:
+
+```json
+{
+  "backend": ["/home/me/.local/bin/vox", "ptt"],
+  "source": "my_pulse_microphone"
+}
+```
+
+Use the source printed by `pactl get-default-source` on Linux or WSL. For
+native Windows, set `backend` to the Windows venv's `python.exe`, the full
+path to `vox-windows.py`, and `ptt`; set `source` to `"default"` or a device
+index string. Paths in JSON can use forward slashes on Windows.
+
+In Copilot settings, point `statusLine.command` at `caption.py` in the
+installed extension with Python (`python3 /path/to/caption.py`, or
+`py.exe -3.12 "C:\path\to\caption.py"` on Windows); use a one-second refresh.
+If you already use a custom footer, keep it and choose desktop instead.
+Then run Copilot normally:
+
+- `/vox start` starts the microphone; `/vox send` finalizes the take and
+  submits its text to this session; `/vox cancel` discards it.
+- `/vox display footer` or `/vox display desktop` selects where captions
+  appear for the next take. The footer defaults to per-session captions and
+  shows nothing in unrelated sessions.
+
+The extension activates on demand and uses Copilot's session API to submit.
+This intentionally does not intercept `²` in the composer: the extension API
+does not expose those key events.
+
 ## Privacy and troubleshooting
 
 - Local transcription uses a temporary WAV in the session runtime directory.

@@ -43,6 +43,16 @@ class Routing(unittest.TestCase):
             self.assertEqual(sender["default_target"](),
                              {"tid": A, "cwd": "/different/host", "socket": "/home/test/control"})
 
+    def test_native_target_passes_only_the_displayed_thread_to_the_launcher(self):
+        sender = runpy.run_path(str(MODULE.with_name("handy-codex.py")))
+        route = Mock(return_value=b"/run/launcher/voice/ui\n")
+        with patch("runpy.run_path", return_value={
+            "settings": lambda: {"target": "codex", "socket": None, "socket_resolver": "/home/test/resolver"},
+            "request": lambda _: {"tid": A, "cwd": "/different/host"},
+        }), patch.dict(sender["default_target"].__globals__, run_resolver=route):
+            self.assertEqual(sender["default_target"]()["socket"], "/run/launcher/voice/ui")
+        route.assert_called_once_with(Path("/home/test/resolver"), A, "/different/host")
+
     def test_only_the_recording_thread_sees_captions(self):
         state = ui["State"]()
         take, newer = str(uuid4()), str(uuid4())

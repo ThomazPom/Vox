@@ -95,20 +95,26 @@ def read_target(path=None):
     return target(**json.loads((path or TARGET).read_text()))
 
 
+def run_resolver(path, *args):
+    if path.is_symlink() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o022:
+        raise ValueError("Unsafe resolver")
+    return subprocess.check_output([path, *args], timeout=5, stderr=subprocess.DEVNULL)
+
+
 def default_target():
     ui = runpy.run_path(str(Path(__file__).with_name("codex_ui.py")))
     config = ui["settings"]()
     if config["target"] == "codex":
         displayed = ui["request"]({"action": "select"})
-        return target(**displayed, socket=config["socket"] or DEFAULT_SOCKET)
+        route = config.get("socket_resolver")
+        socket = config["socket"] or DEFAULT_SOCKET
+        if route:
+            socket = os.fsdecode(run_resolver(Path(route), displayed["tid"], displayed["cwd"])).rstrip("\n")
+        return target(**displayed, socket=socket)
 
     resolver = Path.home() / ".config/vox/resolve"
     if resolver.exists():
-        if (resolver.is_symlink() or resolver.stat().st_uid != os.getuid()
-                or resolver.stat().st_mode & 0o022):
-            raise ValueError("Unsafe resolver")
-        data = subprocess.check_output([resolver], timeout=5, stderr=subprocess.DEVNULL)
-        return target(**json.loads(data))
+        return target(**json.loads(run_resolver(resolver)))
     return read_target()
 
 

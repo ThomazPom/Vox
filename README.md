@@ -148,6 +148,12 @@ App Server control socket in the other direction and set its local path with
 in private directories. Audio stays on the microphone computer. The bridge
 holds partial text in memory and expires it when updates stop.
 
+If your Codex launcher already exposes a socket per thread, set
+`vox codex settings --socket-resolver /absolute/path/to/resolver` to reuse it.
+Vox passes the thread ID and working directory supplied by Codex. The resolver
+prints the matching absolute socket path or exits nonzero. The resolver
+selects the transport, while Codex provides the identity of the destination.
+
 ```sh
 ssh -NT -o ExitOnForwardFailure=yes \
   -R "/remote/private/vox.sock:$XDG_RUNTIME_DIR/vox-codex.sock" \

@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 
 SETTINGS = Path.home() / ".config/vox/codex.json"
-DEFAULTS = {"target": "bound", "display": "desktop", "socket": None}
+DEFAULTS = {"target": "bound", "display": "desktop", "socket": None, "socket_resolver": None}
 META = "com.openai/codex-statusline-state"
 URI = "ui://vox/captions"
 LIMIT = 16_384
@@ -189,8 +189,9 @@ def configure(args):
     config = settings()
     updates = {key: getattr(args, key) for key in DEFAULTS if getattr(args, key) is not None}
     if updates:
-        if args.socket is not None and not Path(args.socket).is_absolute():
-            raise ValueError("Use an absolute Codex control socket path.")
+        if any(value is not None and not Path(value).is_absolute()
+               for value in (args.socket, args.socket_resolver)):
+            raise ValueError("Use absolute paths for the Codex socket and resolver.")
         config.update(updates)
         SETTINGS.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode="w", dir=SETTINGS.parent, delete=False) as out:
@@ -212,6 +213,7 @@ def main(argv):
     options.add_argument("--target", choices=["bound", "codex"])
     options.add_argument("--display", choices=["desktop", "codex", "both"])
     options.add_argument("--socket", help="absolute path to the App Server control socket on this computer")
+    options.add_argument("--socket-resolver", help="local command that receives the Codex thread ID and directory")
     args = parser.parse_args(argv)
     try:
         if args.action == "bridge":

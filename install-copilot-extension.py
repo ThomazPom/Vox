@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 from shlex import join
 import struct
 import subprocess
@@ -12,10 +11,13 @@ import sys
 import tempfile
 
 import models
+import pulse_capture
 
 
 ROOT = Path(__file__).resolve().parent
 EXTENSION = ROOT / "integrations/copilot/vox"
+RECORDER = ("vox_recorder.py", "pulse_capture.py", "kroko.py", "models.py", "ribbon.py",
+            "ribbon-windows.py")
 
 
 def atomic(path, content):
@@ -39,10 +41,10 @@ def write_settings(path, data):
     atomic(path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode())
 
 
-def required(name):
-    if path := shutil.which(name):
-        return path
-    raise ValueError(f"Missing {name}; install it before running this setup")
+def install_recorder(runtime, files):
+    runtime.mkdir(parents=True, exist_ok=True)
+    for name in (*RECORDER, *files):
+        atomic(runtime / name, (ROOT / name).read_bytes())
 
 
 def windows_backend(lang, source):
@@ -57,9 +59,7 @@ def windows_backend(lang, source):
                     "-r", ROOT / "requirements-windows.txt"], check=True)
     models.preview(root / "models", lang)
     runtime = root / "runtime"
-    runtime.mkdir(parents=True, exist_ok=True)
-    for name in ("vox-windows.py", "kroko.py", "models.py", "ribbon.py", "ribbon-windows.py"):
-        atomic(runtime / name, (ROOT / name).read_bytes())
+    install_recorder(runtime, ("vox-windows.py",))
     return {
         "backend": [str(python), str(runtime / "vox-windows.py"), "--lang", lang, "ptt"],
         "source": source or "default",
@@ -67,23 +67,24 @@ def windows_backend(lang, source):
     }
 
 
-def linux_backend(lang, source):
-    required("parec")
-    handy = shutil.which("handy") or Path.home() / ".local/bin/handy"
-    if not os.access(handy, os.X_OK):
-        raise ValueError("Install native Linux Handy with --transcribe-file first (see README)")
-    python = Path("/usr/bin/python3")
-    if not python.is_file():
-        raise ValueError("Missing /usr/bin/python3; see the Linux prerequisites in the README")
-    subprocess.run([python, "-I", "-c", "import gi, numpy, websockets"], check=True)
+def linux_backend(lang, source, pulse_root):
+    pulse_capture.command("parec", pulse_root)
     if source is None:
-        source = subprocess.check_output([required("pactl"), "get-default-source"], text=True).strip()
+        source = pulse_capture.query(pulse_root, "get-default-source").strip()
     if not source or source.endswith(".monitor"):
         raise ValueError("No default microphone found; use --source with an input device")
-    subprocess.run([python, "-I", ROOT / "install.py", "--lang", lang],
-                   stdin=subprocess.DEVNULL, check=True)
+    root = Path.home() / ".local/state/vox/copilot-runtime"
+    venv = root / "venv"
+    python = venv / "bin/python"
+    if not python.is_file():
+        subprocess.run([sys.executable, "-m", "venv", venv], check=True)
+    subprocess.run([python, "-m", "pip", "install", "--only-binary=:all:",
+                    "-r", ROOT / "requirements-recorder.txt"], check=True)
+    models.preview(root / "models", lang)
+    install_recorder(root, ("handy-live.py", "codex_ui.py", "language.py"))
+    pulse_options = ["--pulse-root", str(pulse_root)] if pulse_root is not None else []
     return {
-        "backend": [str(Path.home() / ".local/bin/vox"), "ptt"],
+        "backend": [str(python), str(root / "vox_recorder.py"), "--lang", lang, *pulse_options, "ptt"],
         "source": source,
         "python": [str(python)],
     }
@@ -127,13 +128,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lang", choices=models.PREVIEW, default="fr")
     parser.add_argument("--source", help="Microphone name or index; defaults to the current input")
+    parser.add_argument("--pulse-root", type=Path, help="Reuse extracted PulseAudio tools on Linux")
     args = parser.parse_args()
     if sys.platform not in ("win32", "linux"):
         parser.error("this installer supports Windows, Linux and WSL")
+    if sys.platform == "win32" and args.pulse_root is not None:
+        parser.error("--pulse-root is for Linux only")
     home = Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot").resolve()
     inspect_extension(home / "extensions/vox")
     read_settings(home / "settings.json")
-    backend = (windows_backend if sys.platform == "win32" else linux_backend)(args.lang, args.source)
+    backend = (windows_backend(args.lang, args.source) if sys.platform == "win32" else
+               linux_backend(args.lang, args.source, args.pulse_root.resolve() if args.pulse_root else None))
     configure(home, backend)
 
 

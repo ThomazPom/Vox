@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock
 
 
-native = runpy.run_path(str(Path(__file__).with_name("vox-windows.py")))
+native = runpy.run_path(str(Path(__file__).with_name("vox_recorder.py")))
 
 
 class NativeDictation(unittest.TestCase):

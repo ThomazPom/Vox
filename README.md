@@ -364,7 +364,12 @@ interpreter from the **same OS as Copilot**:
 | Windows PowerShell | `py -3.12 .\install-copilot-extension.py --lang fr` |
 | Linux or WSL | `python3 install-copilot-extension.py --lang fr` |
 
-Use the Linux prerequisites in [Install](#1-install) for Linux/WSL. If the
+On Linux/WSL the Copilot installer needs Python with `venv` and the
+PulseAudio client tools `parec` and `pactl` (`pulseaudio-utils` on Debian
+and Ubuntu). Use `--pulse-root /path/to/extracted/packages` to reuse a
+local copy of those tools. It runs live and final recognition locally
+with Kroko, without Handy; to use the local GTK ribbon, also install
+GTK and its Python bindings listed in [Install](#1-install). If the
 agent is in WSL but Copilot is native Windows, invoke the Windows installer
 with `py.exe -3.12 "$(wslpath -w "$PWD/install-copilot-extension.py")" --lang fr`.
 Use `--lang en` for English or `--source` to select a microphone explicitly.
@@ -372,7 +377,9 @@ The installer uses the current user's Copilot profile, enables experimental
 extensions, preserves unrelated footers, and does not approve Vox on the
 user's behalf. On Windows it installs the local backend under `%LOCALAPPDATA%`
 so the checkout is no longer needed at runtime. Restart `copilot` after
-installation. For Codex on Linux/WSL, follow the
+installation. If you run Copilot on both Windows and WSL, install once
+in each environment: sharing `session-state` alone does not share settings
+or extensions. For Codex on Linux/WSL, follow the
 [MCP provider setup](#follow-the-codex-view-and-show-captions-in-its-footer)
 instead; the Copilot installer does not change Codex settings.
 

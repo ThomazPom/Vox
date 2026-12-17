@@ -317,7 +317,37 @@ class Preview:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--message":
+    if sys.argv[1] == "--render":
+        desktop_ui()
+        if not Gtk.init_check()[0]:
+            sys.exit("Vox ribbon: no local graphical display")
+        window = Ribbon()
+        loop = GLib.MainLoop()
+        pending = bytearray()
+
+        def display_frame(fd, condition):
+            block = os.read(fd, 65536) if condition & GLib.IO_IN else b""
+            if not block:
+                loop.quit()
+                return False
+            pending.extend(block)
+            try:
+                while (newline := pending.find(b"\n")) >= 0:
+                    view = json.loads(pending[:newline])
+                    del pending[:newline + 1]
+                    window.paint(view["mode"], view["text"], source=view["label"])
+                if len(pending) > 4096:
+                    raise ValueError("snapshot exceeds 4096 bytes")
+            except (ValueError, KeyError, TypeError) as error:
+                print(f"Vox ribbon: invalid snapshot: {error}", file=sys.stderr)
+                loop.quit()
+                return False
+            return True
+
+        GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, display_frame)
+        loop.run()
+        window.win.destroy()
+    elif sys.argv[1] == "--message":
         desktop = Desktop(sys.argv[2:])
         loop = GLib.MainLoop()
 

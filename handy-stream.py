@@ -186,6 +186,7 @@ class Live:
     def __init__(self):
         self.ready = False
         self.last = None
+        self.destination = None
         self.history = deque(maxlen=8)
         self.channel, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
         self.channel.setblocking(False)
@@ -200,6 +201,9 @@ class Live:
                     self.ready = self.channel.recv(16) == b"ready"
                 except BlockingIOError:
                     pass
+            if self.destination is not None:
+                self.channel.send(json.dumps(["thread", self.destination, ""]).encode())
+                self.destination = None
             self.channel.send(data)
             return True
         except BlockingIOError:
@@ -212,6 +216,9 @@ class Live:
         if TURBO and mode not in ("flash", "reset"):
             suffix += " · Turbo"
         return self.put(json.dumps([mode, text, suffix]).encode())
+
+    def target(self, config):
+        self.destination = config.get("tid", "") if config else ""
 
     def update(self, block, frame, start, pending, triggers, failed):
         if self.child.poll() is not None:
@@ -468,6 +475,8 @@ def capture(stream, speech, check, submit, emit, stats=None, *, display=None, co
                 audio.clear()
                 reset_preview()
                 if live:
+                    target = sender["read_target"](follow.directory / "target.json") if follow.directory else None
+                    live.target(target)
                     live.event("destination", follow.label)
                     live.event("Draft" if triggers.draft else "Listening", triggers.draft)
         if frame % 2 == 0:
@@ -659,20 +668,24 @@ if __name__ == "__main__":
     try:
         try:
             sender = runpy.run_path(str(ROOT / "send"))
+            native = runpy.run_path(str(ROOT / "codex_ui.py"))["settings"]()["target"] == "codex"
             plugin = Path.home() / ".config/vox/follow.py"
+            destination = None
             if LOCAL_ONLY:
                 os.environ["VOX_DEST"] = "Preview"
-            elif plugin.exists() and not os.getenv("VOX_HERE"):
+            elif not native and plugin.exists() and not os.getenv("VOX_HERE"):
                 if plugin.is_symlink() or plugin.stat().st_uid != os.getuid() or plugin.stat().st_mode & 0o022:
                     raise ValueError("Unsafe focus plugin")
                 follow = runpy.run_path(str(plugin))["Follow"](session, sender)
                 follow.refresh()
                 if not follow.directory:
                     raise ValueError("Missing target")
-                sender["connect"](**sender["read_target"](follow.directory / "target.json"))
+                destination = sender["read_target"](follow.directory / "target.json")
+                sender["connect"](**destination)
                 os.environ["VOX_DEST"] = follow.label
             else:
                 os.environ["VOX_DEST"] = sender["select"](session)
+                destination = sender["read_target"](session / "target.json")
         except Exception:
             stats["missing_target"] = True
             notice("Ambiguous or unavailable thread. Run vox check. Microphone closed.")
@@ -680,6 +693,7 @@ if __name__ == "__main__":
         if (ROOT / "live").exists():
             try:
                 live = Live()
+                live.target(destination)
             except OSError:
                 pass
         record(session, int(sys.argv[1]), stats)

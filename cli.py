@@ -18,6 +18,8 @@ bind.add_argument("directory")
 bind.add_argument("thread")
 bind.add_argument("socket", nargs="?")
 commands.add_parser("check", help="Check the configured thread without sending")
+codex = commands.add_parser("codex", help="Configure native Codex routing and captions")
+codex.add_argument("arguments", nargs=argparse.REMAINDER)
 message = commands.add_parser("message", help="Show a temporary ribbon message without recording")
 message.add_argument("text")
 message.add_argument("--source", default="Vox", help="Short label for the sender")
@@ -40,6 +42,8 @@ listen.add_argument("--send", action="store_true", help="Allow delivery instead 
 args = parser.parse_args()
 if args.action in ("bind", "check"):
     os.execv(root / "send", ["send", "--target", *sys.argv[1:]])
+elif args.action == "codex":
+    runpy.run_path(str(root / "codex_ui.py"))["main"](args.arguments)
 elif args.action == "message":
     if not 1 <= len(args.source.strip()) <= 32 or not 1 <= len(args.text.strip()) <= 512:
         parser.error("Use a source of 1-32 characters and a message of 1-512 characters")

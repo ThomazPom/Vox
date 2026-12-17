@@ -10,16 +10,27 @@ import socket
 import sys
 import time
 
-os.environ["GDK_BACKEND"] = "x11"
-import cairo
 import gi
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk, Pango
+from gi.repository import GLib
+
+
+def desktop_ui():
+    global cairo, Gdk, Gtk, Pango
+    os.environ["GDK_BACKEND"] = "x11"
+    import cairo
+    gi.require_foreign("cairo")
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk, Pango
+
+
+if os.getenv("VOX_TEST_DISPLAY"):
+    desktop_ui()
 
 
 ROOT = Path(__file__).resolve().parent
 language = runpy.run_path(str(ROOT / "language.py"))
+codex_ui = runpy.run_path(str(ROOT / "codex_ui.py"))
 lang, labels, _ = language["load"]() if __name__ == "__main__" else ("en", {}, {})
 assistant = language["assistant"]() if __name__ == "__main__" else "Vox"
 MARGIN = 12
@@ -160,9 +171,12 @@ class Vosk:
 
 
 class Preview:
-    def __init__(self, channel):
+    def __init__(self, channel, display="desktop"):
         self.channel = channel
-        self.ribbon = Ribbon()
+        self.ribbon = Ribbon() if display in ("desktop", "both") else None
+        self.codex = display in ("codex", "both")
+        self.caption = None
+        self.loop = GLib.MainLoop()
         self.engine = None
         self.streaming = False
         self.partial = ""
@@ -204,11 +218,11 @@ class Preview:
 
     def read(self, _fd, condition):
         if condition & (GLib.IO_HUP | GLib.IO_ERR):
-            Gtk.main_quit()
+            self.loop.quit()
             return False
         packet = self.channel.recv(65536)
         if not packet:
-            Gtk.main_quit()
+            self.loop.quit()
             return False
         if packet[:1] == b"A":
             self.streaming = True
@@ -216,7 +230,11 @@ class Preview:
             return True
         mode, value, suffix = json.loads(packet)
         self.active = time.monotonic()
-        if mode == "destination":
+        if mode == "thread":
+            if self.caption:
+                self.caption.close()
+            self.caption = codex_ui["Caption"](value) if self.codex and value else None
+        elif mode == "destination":
             os.environ["VOX_DEST"] = value
             self.flash = self.last = None
             self.state = ("Listening", "")
@@ -250,17 +268,38 @@ class Preview:
         if self.flash and now < self.until and mode != "Preview":
             view = self.flash
         if view != self.last:
-            self.ribbon.paint(*view)
+            if self.ribbon:
+                self.ribbon.paint(*view)
             self.last = view
+        if self.caption:
+            shown_mode, shown_text, shown_suffix = view
+            self.caption.paint(labels.get(shown_mode, shown_mode) + shown_suffix, shown_text)
         return True
+
+    def run(self):
+        try:
+            self.loop.run()
+        finally:
+            if self.caption:
+                self.caption.close()
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "--message":
+        desktop_ui()
         ribbon = Ribbon(message=sys.argv[2:])
         GLib.timeout_add(2200, Gtk.main_quit)
         Gtk.main()
     else:
+        display = codex_ui["settings"]()["display"]
+        if display == "desktop":
+            desktop_ui()
+        elif display == "both":
+            try:
+                desktop_ui()
+                if not Gtk.init_check()[0]:
+                    display = "codex"
+            except ImportError:
+                display = "codex"
         with socket.socket(fileno=int(sys.argv[1])) as channel:
-            preview = Preview(channel)
-            Gtk.main()
+            Preview(channel, display).run()

@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -95,6 +96,12 @@ def read_target(path=None):
 
 
 def default_target():
+    ui = runpy.run_path(str(Path(__file__).with_name("codex_ui.py")))
+    config = ui["settings"]()
+    if config["target"] == "codex":
+        displayed = ui["request"]({"action": "select"})
+        return target(**displayed, socket=config["socket"] or DEFAULT_SOCKET)
+
     resolver = Path.home() / ".config/vox/resolve"
     if resolver.exists():
         if (resolver.is_symlink() or resolver.stat().st_uid != os.getuid()

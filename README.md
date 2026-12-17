@@ -28,8 +28,9 @@ The request lands in the same thread where you would have typed it.
 ## What works today
 
 Built and tested with **GNOME Terminal 3.60 on Linux**, in a GNOME Wayland
-session with XWayland for the ribbon. The standard setup binds to one
-thread by ID. Following the focused tab requires a separate target resolver.
+session with XWayland for the ribbon. On Debian the desktop ribbon also needs
+`python3-gi-cairo` for click-through. Vox can bind to a fixed thread or use
+the thread reported directly by the Codex terminal UI.
 The shortcut can come from a desktop command or the XDG GlobalShortcuts
 portal. The portal adapter has been tested on an isolated D-Bus session.
 Other terminals and physical desktop environments have not been verified.
@@ -103,6 +104,60 @@ wake and sign-off patterns as the placeholder for the chosen name. Only use
 packs you trust: command patterns decide when messages are sent.
 
 ## 2. Choose a Codex thread
+
+### Follow the Codex view and show captions in its footer
+
+Select Vox as a custom MCP status-line provider in a Codex terminal UI that
+supports providers in `/statusline`. Codex supplies the displayed thread’s ID
+and working directory. Vox pins that target when recording starts and sends
+the finished text through the existing App Server connector.
+
+On the computer that runs the microphone, start the bridge and keep it open:
+
+```sh
+vox codex settings --target codex --display both
+vox codex bridge
+```
+
+The display accepts `desktop`, `codex`, or `both`. Use `both` for the
+existing desktop ribbon and the Codex footer. For `codex` alone, the caption
+process uses GLib without opening a desktop window. The footer follows the
+Codex refresh cycle, so it updates less often than the desktop ribbon.
+
+When Codex App Server runs on the same computer, register this provider once:
+
+```sh
+codex mcp add vox-statusline -- "$HOME/.local/bin/vox" codex provider
+```
+
+In the TUI, open `/statusline`, choose a status-line provider and select Vox.
+On older Codex builds with the experimental Custom status line switch, enable
+it first. Then run `vox check` on the microphone computer. Keep one
+Vox-enabled view when using a global shortcut. If two different threads
+report a view at once, wait a few seconds with only the intended view open,
+or choose a fixed binding. If Codex switches threads during a take, the
+recording and its captions stay with the thread chosen at the start.
+
+For a remote App Server, register the same provider on its host with
+`vox codex provider --bridge /absolute/path/to/remote-vox.sock`. The provider
+can also be run directly with `python3 -IB /path/to/Vox/codex_ui.py provider`.
+Use an SSH reverse Unix-socket forward from that remote socket to
+`$XDG_RUNTIME_DIR/vox-codex.sock` on the microphone computer. Forward the
+App Server control socket in the other direction and set its local path with
+`vox codex settings --socket /absolute/local/control.sock`. Keep both sockets
+in private directories. Audio stays on the microphone computer. The bridge
+holds partial text in memory and expires it when updates stop.
+
+```sh
+ssh -NT -o ExitOnForwardFailure=yes \
+  -R "/remote/private/vox.sock:$XDG_RUNTIME_DIR/vox-codex.sock" \
+  -L "$XDG_RUNTIME_DIR/vox-control.sock:/remote/private/control.sock" user@server
+```
+
+### Use a fixed thread or an existing resolver
+
+Select `vox codex settings --target bound` to use the saved binding or your
+existing resolver.
 
 Open the destination thread and leave it running. Vox needs a compatible
 Codex app server with a Unix WebSocket control socket. Use the thread UUID

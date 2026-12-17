@@ -354,6 +354,31 @@ display. Neither command starts WSL or sends to an assistant on its own.
 
 ### Copilot CLI extension
 
+**Ask your coding agent:** “Install `ThomazPom/Vox` for the Copilot CLI I'm
+using, in my normal profile, without a new launcher.” From a Vox checkout
+containing `install-copilot-extension.py`, the agent should use the
+interpreter from the **same OS as Copilot**:
+
+| Where `copilot` runs | What the agent runs from the Vox checkout |
+|---|---|
+| Windows PowerShell | `py -3.12 .\install-copilot-extension.py --lang fr` |
+| Linux or WSL | `python3 install-copilot-extension.py --lang fr` |
+
+Use the Linux prerequisites in [Install](#1-install) for Linux/WSL. If the
+agent is in WSL but Copilot is native Windows, invoke the Windows installer
+with `py.exe -3.12 "$(wslpath -w "$PWD/install-copilot-extension.py")" --lang fr`.
+Use `--lang en` for English or `--source` to select a microphone explicitly.
+The installer uses the current user's Copilot profile, enables experimental
+extensions, preserves unrelated footers, and does not approve Vox on the
+user's behalf. On Windows it installs the local backend under `%LOCALAPPDATA%`
+so the checkout is no longer needed at runtime. Restart `copilot` after
+installation. For Codex on Linux/WSL, follow the
+[MCP provider setup](#follow-the-codex-view-and-show-captions-in-its-footer)
+instead; the Copilot installer does not change Codex settings.
+
+<details>
+<summary>Manual Copilot installation</summary>
+
 Copy [`integrations/copilot/vox`](integrations/copilot/vox) into your Copilot
 configuration directory under `extensions/vox`. Enable extensions as
 allowed by your Copilot settings and policy. Add `config.json` to that copy
@@ -375,7 +400,9 @@ In Copilot settings, point `statusLine.command` at `caption.py` in the
 installed extension with Python (`python3 /path/to/caption.py`, or
 `py.exe -3.12 "C:\path\to\caption.py"` on Windows); use a one-second refresh.
 If you already use a custom footer, keep it and choose desktop instead.
-Then run Copilot normally:
+</details>
+
+Run Copilot normally:
 
 - `/vox start` starts the microphone; `/vox send` finalizes the take and
   submits its text to this session; `/vox cancel` discards it.

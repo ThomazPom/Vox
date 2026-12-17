@@ -50,6 +50,14 @@ def fetch(path, url, expected, member=None):
         target.replace(path)
 
 
+def preview(root, lang):
+    revision, hashes = PREVIEW[lang]
+    repo = f"csukuangfj/sherpa-onnx-streaming-zipformer-{lang}-kroko-2025-08-06"
+    for filename, digest in zip(("decoder.onnx", "encoder.onnx", "joiner.onnx", "tokens.txt"), hashes):
+        fetch(root / ("kroko-" + lang) / filename,
+              BASE + f"{repo}/resolve/{revision}/{filename}", digest)
+
+
 def setup(root, lang):
     for directory, package in (("silero", "onnxruntime==1.32.0"),
                                ("sherpalib", "sherpa-onnx==2.0.4")):
@@ -65,11 +73,7 @@ def setup(root, lang):
           "silero_vad-6.3-py3-none-any.whl",
           "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b",
           "silero_vad/data/silero_vad_16k_op15.onnx")
-    revision, hashes = PREVIEW[lang]
-    repo = f"csukuangfj/sherpa-onnx-streaming-zipformer-{lang}-kroko-2025-08-06"
-    for filename, digest in zip(("decoder.onnx", "encoder.onnx", "joiner.onnx", "tokens.txt"), hashes):
-        fetch(root / ("kroko-" + lang) / filename,
-              BASE + f"{repo}/resolve/{revision}/{filename}", digest)
+    preview(root, lang)
     data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
     name = "parakeet-tdt-0.6b-v3-Q8_0.gguf"
     fetch(data / "com.pais.handy/models" / name,

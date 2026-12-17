@@ -36,7 +36,7 @@ export function createController(session, {
     const log = text => session.log(`Vox: ${text}`, { ephemeral: true });
     const report = error => { void log(error.message).catch(console.error); };
     let active;
-    let display = "footer";
+    let display;
     let nextId = 0;
     let disposed = false;
 
@@ -73,7 +73,7 @@ export function createController(session, {
             throw new Error("config.json must provide backend argv and a microphone source");
         }
         const env = { ...process.env };
-        if (display === "footer") {
+        if ((display ?? config.display ?? "footer") === "footer") {
             const python = config.python ?? (process.platform === "win32" ? ["py.exe", "-3.12"] : ["python3"]);
             if (!argv(python)) throw new Error("python must be a command argument array");
             await mkdir(captionDirectory, { recursive: true, mode: 0o700 });

@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import runpy
 import socket
 import socketserver
 import sys
@@ -61,9 +62,13 @@ class State:
         self.captions = {key: caption for key, caption in self.captions.items() if now - caption[0] < TTL}
         action = message["action"]
         if action == "select":
-            if len(self.visible) != 1:
+            # A launcher can identify its terminal even while several providers
+            # are reporting views. Never guess based on refresh order.
+            prefix = message.get("prefix", "")
+            matches = [key for key in self.visible if key[0].startswith(prefix)]
+            if len(matches) != 1:
                 raise ValueError("Open one Vox-enabled Codex view or choose an explicit thread.")
-            tid, cwd = next(iter(self.visible))
+            tid, cwd = matches[0]
             return {"tid": tid, "cwd": cwd}
 
         tid = str(UUID(message["tid"]))
@@ -207,16 +212,22 @@ def configure(args):
 def main(argv):
     parser = argparse.ArgumentParser(prog="vox codex", description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
+    launch = commands.add_parser("launch", help="Run a focus-aware Codex terminal")
+    launch.add_argument("arguments", nargs=argparse.REMAINDER)
     commands.add_parser("bridge", help="run the local caption and thread bridge")
     commands.add_parser("provider", help="serve the Codex MCP status line").add_argument("--bridge", type=Path)
     options = commands.add_parser("settings", help="set or show caption and routing preferences")
-    options.add_argument("--target", choices=["bound", "codex"])
+    options.add_argument("--target", choices=["bound", "codex", "terminal"])
     options.add_argument("--display", choices=["desktop", "codex", "both"])
     options.add_argument("--socket", help="absolute path to the App Server control socket on this computer")
     options.add_argument("--socket-resolver", help="local command that receives the Codex thread ID and directory")
     args = parser.parse_args(argv)
     try:
-        if args.action == "bridge":
+        if args.action == "launch":
+            client = runpy.run_path(str(Path(__file__).with_name("terminal_focus.py")))
+            argv = args.arguments
+            raise SystemExit(client["launch"](argv[1:] if argv[:1] == ["--"] else argv))
+        elif args.action == "bridge":
             serve(bridge_path())
         elif args.action == "provider":
             provider(args.bridge)

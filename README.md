@@ -1,6 +1,6 @@
 # Vox
 
-**Vox works with Codex in GNOME Terminal on Linux.**
+**Voice input for Codex on Linux, including GNOME Terminal.**
 Speak to an open Codex thread and see live captions while you talk.
 Handy transcribes on your machine. Vox sends text directly to the chosen
 thread without touching the clipboard, simulating keystrokes or switching windows.
@@ -33,7 +33,8 @@ session with XWayland for the ribbon. On Debian the desktop ribbon also needs
 the thread reported directly by the Codex terminal UI.
 The shortcut can come from a desktop command or the XDG GlobalShortcuts
 portal. The portal adapter has been tested on an isolated D-Bus session.
-Other terminals and physical desktop environments have not been verified.
+Terminal focus switching was also tested with two Konsole windows under
+Xvfb using simulated thread titles, not a full voice session on KDE.
 
 | What you want | What to run |
 | --- | --- |
@@ -138,17 +139,47 @@ report a view at once, wait a few seconds with only the intended view open,
 or choose a fixed binding. If Codex switches threads during a take, the
 recording and its captions stay with the thread chosen at the start.
 
+### Switch between multiple Codex terminals
+
+Keep the bridge and provider above. On the microphone computer, choose
+terminal routing once, then launch each Codex client through Vox:
+
+```sh
+vox codex settings --target terminal --display both
+vox codex launch resume
+# In a second terminal, for example:
+vox codex launch -- --remote unix:///path/to/your/app-server.sock resume
+```
+
+Focus each window once, select a thread and run `vox check` from a separate
+shell before dictating. The last focused Vox terminal stays selected when
+you switch to a browser. Each recording keeps its original destination.
+This option does not start SSH or set up remote access. For clients using
+different servers, configure a socket resolver as described below.
+
+The launcher uses a Linux pseudo-terminal and standard focus events, not
+GNOME accessibility APIs. It forwards input without logging keystrokes.
+Codex puts a thread ID in the terminal title; Vox hides the ID and uses its
+prefix to select a unique, recent view from the status-line provider.
+Do not override the terminal title while using this mode. If focus events
+are missing or the provider cannot confirm a unique view, Vox refuses to
+send. Use `--target codex` for one view or `--target bound` for a fixed target.
+
+### Connect a remote App Server
+
 For a remote App Server, register the same provider on its host with
 `vox codex provider --bridge /absolute/path/to/remote-vox.sock`. The provider
 can also be run directly with `python3 -IB /path/to/Vox/codex_ui.py provider`.
-Use an SSH reverse Unix-socket forward from that remote socket to
+Reuse an existing connection if available. For example, use an SSH reverse
+Unix-socket forward from that remote socket to
 `$XDG_RUNTIME_DIR/vox-codex.sock` on the microphone computer. Forward the
 App Server control socket in the other direction and set its local path with
 `vox codex settings --socket /absolute/local/control.sock`. Keep both sockets
 in private directories. Audio stays on the microphone computer. The bridge
 holds partial text in memory and expires it when updates stop.
 
-If your Codex launcher already exposes a socket per thread, set
+If your Codex launcher already exposes a socket per thread, skip the
+control socket forward (`-L` in the example below) and set
 `vox codex settings --socket-resolver /absolute/path/to/resolver` to reuse it.
 Vox passes the thread ID and working directory supplied by Codex. The resolver
 prints the matching absolute socket path or exits nonzero. The resolver

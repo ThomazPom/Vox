@@ -23,6 +23,17 @@ def view(thread):
 
 
 class Routing(unittest.TestCase):
+    def test_select_by_terminal_prefix_does_not_follow_the_last_to_refresh(self):
+        state = ui["State"]()
+        state.handle(view(A))
+        state.handle(view(B))
+        self.assertEqual(state.handle({"action": "select", "prefix": A[:29]})["tid"], A)
+        with self.assertRaises(ValueError):
+            state.handle({"action": "select", "prefix": "missing"})
+        state.handle(dict(view(A), cwd="/another/workspace"))
+        with self.assertRaises(ValueError):
+            state.handle({"action": "select", "prefix": A[:29]})
+
     def test_only_one_fresh_thread_can_be_selected(self):
         state = ui["State"]()
         with patch.object(time, "monotonic", side_effect=[10, 11, 12, 13, 14.5, 14.6]):

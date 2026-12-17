@@ -104,8 +104,14 @@ def run_resolver(path, *args):
 def default_target():
     ui = runpy.run_path(str(Path(__file__).with_name("codex_ui.py")))
     config = ui["settings"]()
-    if config["target"] == "codex":
-        displayed = ui["request"]({"action": "select"})
+    if config["target"] in ("codex", "terminal"):
+        query = {"action": "select"}
+        if config["target"] == "terminal":
+            focus = runpy.run_path(str(Path(__file__).with_name("terminal_focus.py")))
+            query["prefix"] = focus["focused_prefix"]()
+        displayed = ui["request"](query)
+        if "prefix" in query and not displayed["tid"].startswith(query["prefix"]):
+            raise ValueError("The bridge returned a different thread.")
         route = config.get("socket_resolver")
         socket = config["socket"] or DEFAULT_SOCKET
         if route:

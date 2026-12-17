@@ -67,7 +67,7 @@ def main():
     for module, dest in [("codex", "send"), ("key", "key"), ("live", "live"),
                          ("stream", "stream"), ("mic", "mic")]:
         write(STATE / dest, (SRC / f"handy-{module}.py").read_bytes(), 0o700)
-    for filename in ("language.py", "ptt.py", "shortcut.py", "cli.py", "codex_ui.py"):
+    for filename in ("language.py", "ptt.py", "shortcut.py", "cli.py", "codex_ui.py", "terminal_focus.py"):
         write(STATE / filename, (SRC / filename).read_bytes())
     write(BIN / "vox", (SRC / "vox").read_bytes(), 0o700)
     print(f"Installed {BIN / 'vox'} | assistant: {name} | language: {active}")

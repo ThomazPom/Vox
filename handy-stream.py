@@ -668,7 +668,7 @@ if __name__ == "__main__":
     try:
         try:
             sender = runpy.run_path(str(ROOT / "send"))
-            native = runpy.run_path(str(ROOT / "codex_ui.py"))["settings"]()["target"] == "codex"
+            native = runpy.run_path(str(ROOT / "codex_ui.py"))["settings"]()["target"] in ("codex", "terminal")
             plugin = Path.home() / ".config/vox/follow.py"
             destination = None
             if LOCAL_ONLY:
